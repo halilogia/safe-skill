@@ -9,7 +9,8 @@ import { runSkillDoctor } from './dependency_doctor.ts';
 import { checkAllSkillsUpdates, checkSingleSkillUpdate } from './update_checker.ts';
 import { matchUserIntent } from './intent_matcher.ts';
 import { checkSecurityAdvisories } from './security_advisories.ts';
-import { discoverWorkflows, stageAndInstallSkill } from './workflow_discovery.ts';
+import { discoverWorkflows } from './workflow_discovery.ts';
+import { stageAndInstallSkill } from './install_service.ts';
 
 interface JsonRpcRequest {
   jsonrpc: '2.0';

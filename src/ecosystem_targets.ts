@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
-export type AgentEcosystem = 'claude' | 'antigravity' | 'cursor' | 'windsurf' | 'copilot' | 'codex';
+export type AgentEcosystem = 'claude' | 'antigravity' | 'cursor' | 'windsurf' | 'copilot' | 'codex' | 'opencode';
 
 export interface TargetResolution {
   ecosystem: AgentEcosystem;
@@ -34,6 +34,9 @@ export function detectEcosystem(cwd: string = process.cwd()): AgentEcosystem {
   }
   if (fs.existsSync(path.join(cwd, '.codex')) || fs.existsSync(path.join(cwd, 'AGENTS.md'))) {
     return 'codex';
+  }
+  if (fs.existsSync(path.join(cwd, '.opencode'))) {
+    return 'opencode';
   }
   if (fs.existsSync(path.join(cwd, '.gemini')) || fs.existsSync(path.join(cwd, '.agent'))) {
     return 'antigravity';
@@ -132,6 +135,20 @@ export function resolveTargetInstallPath(options: {
       : path.join(home, '.codex', 'skills');
     return {
       ecosystem: 'codex',
+      scope,
+      skillsDir,
+      targetDir: path.join(skillsDir, skillName),
+      targetFile: path.join(skillsDir, skillName, 'SKILL.md'),
+      isCursorRule: false
+    };
+  }
+
+  if (ecosystem === 'opencode') {
+    const skillsDir = scope === 'workspace'
+      ? path.join(cwd, '.opencode', 'skills')
+      : path.join(home, '.opencode', 'skills');
+    return {
+      ecosystem: 'opencode',
       scope,
       skillsDir,
       targetDir: path.join(skillsDir, skillName),

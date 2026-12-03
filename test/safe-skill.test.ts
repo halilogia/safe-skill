@@ -16,7 +16,7 @@ test('safe-skill CLI bin - prints help message with exit code 0', () => {
 
   assert.equal(result.status, 0);
   assert.match(result.stdout, /SAFE-SKILL: The Security-First Multi-Agent Skill Manager/);
-  assert.match(result.stdout, /Kullanım:/);
+  assert.match(result.stdout, /Usage:/);
 });
 
 test('safe-skill CLI bin - returns exit code 1 on unknown command', () => {
@@ -27,7 +27,7 @@ test('safe-skill CLI bin - returns exit code 1 on unknown command', () => {
   });
 
   assert.equal(result.status, 1);
-  assert.match(result.stderr + result.stdout, /bilinen bir komut veya var olan bir dizin değil/);
+  assert.match(result.stderr + result.stdout, /is not a known command or existing directory/);
 });
 
 test('safe-skill CLI bin - search execution succeeds with exit code 0', () => {
@@ -38,6 +38,6 @@ test('safe-skill CLI bin - search execution succeeds with exit code 0', () => {
   });
 
   assert.equal(result.status, 0);
-  assert.match(result.stdout, /BECERİ ARAMASI/);
+  assert.match(result.stdout, /SKILL SEARCH/);
   assert.match(result.stdout, /frontend-design/);
 });

@@ -10,6 +10,77 @@ export interface SecurityFinding {
   line?: number;
 }
 
+export type SecuritySeverity = SecurityFinding['severity'];
+export type SecurityCategory = SecurityFinding['category'];
+
+export interface SafeSkillConfig {
+  ignoreCategories?: SecurityCategory[];
+  minSeverity?: SecuritySeverity;
+}
+
+export interface ScanOptions {
+  config?: SafeSkillConfig;
+  configPath?: string;
+  cwd?: string;
+}
+
+const SEVERITY_RANK: Record<SecuritySeverity, number> = {
+  MEDIUM: 1,
+  HIGH: 2,
+  CRITICAL: 3
+};
+
+const VALID_CATEGORIES = new Set<SecurityCategory>([
+  'PROMPT_INJECTION',
+  'DANGEROUS_COMMAND',
+  'EXFILTRATION',
+  'DESTRUCTIVE',
+  'HIDDEN_CONTENT',
+  'SCAN_ERROR'
+]);
+
+const VALID_SEVERITIES = new Set<SecuritySeverity>(['MEDIUM', 'HIGH', 'CRITICAL']);
+
+/** Loads optional safe-skill.config.json from options or cwd, returning empty defaults when absent. */
+export function loadSecurityConfig(options: ScanOptions = {}): SafeSkillConfig {
+  if (options.config) {
+    return options.config;
+  }
+
+  const candidate = options.configPath
+    ? path.resolve(options.configPath)
+    : path.join(options.cwd || process.cwd(), 'safe-skill.config.json');
+
+  if (!fs.existsSync(candidate)) {
+    return {};
+  }
+
+  const raw = JSON.parse(fs.readFileSync(candidate, 'utf8')) as Record<string, unknown>;
+  const config: SafeSkillConfig = {};
+
+  if (Array.isArray(raw.ignoreCategories)) {
+    config.ignoreCategories = raw.ignoreCategories.filter(
+      (c): c is SecurityCategory => typeof c === 'string' && VALID_CATEGORIES.has(c as SecurityCategory)
+    );
+  }
+
+  if (typeof raw.minSeverity === 'string' && VALID_SEVERITIES.has(raw.minSeverity as SecuritySeverity)) {
+    config.minSeverity = raw.minSeverity as SecuritySeverity;
+  }
+
+  return config;
+}
+
+/** Filters security findings according to ignoreCategories and minSeverity overrides. */
+export function applySecurityConfig(findings: SecurityFinding[], config: SafeSkillConfig = {}): SecurityFinding[] {
+  const ignored = new Set(config.ignoreCategories ?? []);
+  const minRank = config.minSeverity ? SEVERITY_RANK[config.minSeverity] : 1;
+  if (ignored.size === 0 && minRank <= 1) {
+    return findings;
+  }
+  return findings.filter((f) => !ignored.has(f.category) && SEVERITY_RANK[f.severity] >= minRank);
+}
+
 export interface ScanResult {
   ok: boolean;
   verdict: 'CLEAN' | 'FLAGGED' | 'DANGEROUS';
@@ -276,7 +347,7 @@ function logicalLines(content: string): { text: string; line: number }[] {
   return out;
 }
 
-export function scanTextContent(content: string, fileName = 'content'): SecurityFinding[] {
+export function scanTextContent(content: string, fileName = 'content', options?: ScanOptions): SecurityFinding[] {
   const findings: SecurityFinding[] = [];
   const seen = new Set<string>();
   const lines = logicalLines(content).map((l) => l.text);
@@ -354,10 +425,10 @@ export function scanTextContent(content: string, fileName = 'content'): Security
     }
   }
 
-  return findings;
+  return options ? applySecurityConfig(findings, loadSecurityConfig(options)) : findings;
 }
 
-export function scanSkillDirectory(skillDir: string): ScanResult {
+export function scanSkillDirectory(skillDir: string, options: ScanOptions = {}): ScanResult {
   const resolved = path.resolve(skillDir);
   if (!fs.existsSync(resolved)) {
     return {
@@ -373,7 +444,7 @@ export function scanSkillDirectory(skillDir: string): ScanResult {
     };
   }
 
-  const findings: SecurityFinding[] = [];
+  const rawFindings: SecurityFinding[] = [];
 
   function walk(dir: string) {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -382,7 +453,7 @@ export function scanSkillDirectory(skillDir: string): ScanResult {
       const relPath = path.relative(resolved, fullPath);
       if (entry.isSymbolicLink()) {
         // Sembolik bağlar izlenmez (beceri dizini dışına çıkan path traversal); doğrulanamadığı için işaretlenir
-        findings.push({
+        rawFindings.push({
           severity: 'MEDIUM', category: 'SCAN_ERROR',
           description: 'Sembolik bağ izlenmedi: hedef beceri dizini dışında olabilir, içeriği taranamadı',
           match: entry.name, file: relPath
@@ -390,7 +461,7 @@ export function scanSkillDirectory(skillDir: string): ScanResult {
       } else if (entry.isDirectory()) {
         if (entry.name === '__pycache__') {
           // Derlenmiş bytecode kaynak kodla eşleşmeyebilir ve taranamaz (SC8): sessizce atlanmaz
-          findings.push({
+          rawFindings.push({
             severity: 'MEDIUM', category: 'SCAN_ERROR',
             description: 'Derlenmiş Python bytecode (__pycache__) dağıtılıyor: içeriği kaynakla eşleşmeyebilir, taranamadı',
             match: entry.name, file: relPath
@@ -401,7 +472,7 @@ export function scanSkillDirectory(skillDir: string): ScanResult {
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
         if (BINARY_EXTENSIONS.includes(ext)) {
-          findings.push({
+          rawFindings.push({
             severity: 'MEDIUM', category: 'SCAN_ERROR',
             description: `İkili/derlenmiş yürütülebilir dosya (${ext}) beceri içinde dağıtılıyor: içeriği taranamaz`,
             match: entry.name, file: relPath
@@ -411,7 +482,7 @@ export function scanSkillDirectory(skillDir: string): ScanResult {
         if (SCAN_EXTENSIONS.includes(ext) || SCAN_BASENAMES.includes(entry.name)) {
           try {
             if (fs.statSync(fullPath).size > MAX_FILE_BYTES) {
-              findings.push({
+              rawFindings.push({
                 severity: 'MEDIUM', category: 'SCAN_ERROR',
                 description: `Dosya ${MAX_FILE_BYTES / 1024} KB sınırını aşıyor, taranamadı`,
                 match: entry.name, file: relPath
@@ -419,10 +490,10 @@ export function scanSkillDirectory(skillDir: string): ScanResult {
               continue;
             }
             const content = fs.readFileSync(fullPath, 'utf8');
-            findings.push(...scanTextContent(content, relPath));
+            rawFindings.push(...scanTextContent(content, relPath));
           } catch (err) {
             // Sessizce yutma: okunamayan dosya "temiz" sayılmaz
-            findings.push({
+            rawFindings.push({
               severity: 'MEDIUM', category: 'SCAN_ERROR',
               description: `Dosya okunamadı, taranamadı: ${(err as Error).message}`,
               match: entry.name, file: relPath
@@ -434,6 +505,8 @@ export function scanSkillDirectory(skillDir: string): ScanResult {
   }
 
   walk(resolved);
+
+  const findings = applySecurityConfig(rawFindings, loadSecurityConfig(options));
 
   const hasCritical = findings.some((f) => f.severity === 'CRITICAL');
   const hasHigh = findings.some((f) => f.severity === 'HIGH');

@@ -3,7 +3,7 @@
 # 🛡️ Safe-Skill
 
 **Security-First Multi-Agent Skill Manager & Autonomous Workflow Radar**<br>
-Discover unknown AI workflows across the open web, scan every byte through an S0/S1 security gate, seal with SHA-256 passports, and route to 6 coding-agent ecosystems — with **zero runtime dependencies**.
+Discover unknown AI workflows across the open web, scan every byte through an S0/S1 security gate, seal with SHA-256 passports, and route to 7 coding-agent ecosystems — with **zero runtime dependencies**.
 
 [![Tests](https://github.com/halilogia/safe-skill/actions/workflows/test.yml/badge.svg)](https://github.com/halilogia/safe-skill/actions/workflows/test.yml)
 [![Node](https://img.shields.io/badge/Node-%3E%3D22.6.0-339933?logo=node.js&logoColor=white)](https://nodejs.org)
@@ -11,7 +11,7 @@ Discover unknown AI workflows across the open web, scan every byte through an S0
 [![MCP Server](https://img.shields.io/badge/MCP-9%20Tools%20(STDIO)-8b5cf6)](src/mcp_server.ts)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[**Overview**](#-why-safe-skill) · [**Workflow Radar**](#-autonomous-workflow-radar-discover) · [**Architecture**](#%EF%B8%8F-architecture--security-gate) · [**Quick Start**](#-quick-start) · [**Ecosystems**](#-6-agent-ecosystem-routing) · [**MCP Server**](#-mcp-server-integration) · [**Türkçe**](README.tr.md)
+[**Overview**](#-why-safe-skill) · [**Workflow Radar**](#-autonomous-workflow-radar-discover) · [**Architecture**](#%EF%B8%8F-architecture--security-gate) · [**Quick Start**](#-quick-start) · [**Ecosystems**](#-7-agent-ecosystem-routing) · [**MCP Server**](#-mcp-server-integration) · [**Türkçe**](README.tr.md)
 
 <br>
 
@@ -23,7 +23,7 @@ Discover unknown AI workflows across the open web, scan every byte through an S0
 
 ## ⚡ Why Safe-Skill?
 
-Modern AI coding agents (`Claude Code`, `Cursor`, `Windsurf`, `Copilot`, `Codex`, `Antigravity`) rely on external `SKILL.md` playbooks and MCP workflows. Two critical gaps exist today:
+Modern AI coding agents (`Claude Code`, `Cursor`, `Windsurf`, `Copilot`, `Codex`, `Antigravity`, `OpenCode`) rely on external `SKILL.md` playbooks and MCP workflows. Two critical gaps exist today:
 
 | 1. Discovery Blindness | 2. Supply-Chain Risk |
 | :--- | :--- |
@@ -62,7 +62,7 @@ flowchart LR
     Stage --> Gate{"S0/S1 Security Gate"}
     Gate -->|"Injection / Exfil / Base64 / Destructive"| Block["🛑 BLOCK & ROLLBACK"]
     Gate -->|"CLEAN"| Seal["🛂 Seal SHA-256 passport.json"]
-    Seal --> Route["🎯 6-Agent Ecosystem Adapter"]
+    Seal --> Route["🎯 7-Agent Ecosystem Adapter"]
 ```
 
 - **S0 Content Defense:** Detects prompt injections, jailbreaks, hidden HTML comments, zero-width/bidi Unicode (`Trojan Source`), and Latin/Cyrillic homoglyphs.
@@ -91,11 +91,14 @@ npx safe-skill install vladmdgolam/agent-skills@blender-mcp --target antigravity
 npx safe-skill scan ./path/to/skill
 npx safe-skill check
 npx safe-skill doctor
+
+# Switch CLI output language (--lang en|tr, default: en; or set SAFE_SKILL_LANG=tr)
+npx safe-skill --lang tr doctor
 ```
 
 ---
 
-## 🎯 6-Agent Ecosystem Routing
+## 🎯 7-Agent Ecosystem Routing
 
 | Ecosystem | Flag | Workspace Target | Format |
 | :--- | :--- | :--- | :--- |
@@ -105,6 +108,7 @@ npx safe-skill doctor
 | **Windsurf** | `--target windsurf` | `.windsurf/rules/<name>.md` | Markdown rule |
 | **GitHub Copilot** | `--target copilot` | `.github/instructions/<name>.instructions.md` | `applyTo: "**"` |
 | **OpenAI Codex** | `--target codex` | `.codex/skills/<name>/SKILL.md` | `SKILL.md` |
+| **OpenCode** | `--target opencode` | `.opencode/skills/<name>/SKILL.md` | `SKILL.md` |
 
 ---
 

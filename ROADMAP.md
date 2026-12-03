@@ -33,8 +33,6 @@ Versioned by milestone. Shipped items stay visible to keep scope honest.
 
 ## v1.3 — Ecosystem Breadth
 
-- [ ] Windsurf target adapter
-- [ ] VS Code Copilot instructions target
 - [ ] Skill dependency graph (skills that call other skills)
 - [ ] `doctor --fix` for installable missing binaries (opt-in)
 - [ ] Turkish-localized advisories and help text

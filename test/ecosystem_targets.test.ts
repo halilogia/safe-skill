@@ -58,6 +58,16 @@ test('ecosystem_targets - path resolution', () => {
   });
   assert.equal(codexRes.ecosystem, 'codex');
   assert.match(codexRes.targetFile, /\.codex[\\\/]skills[\\\/]safe-git[\\\/]SKILL\.md$/);
+
+  const opencodeRes = resolveTargetInstallPath({
+    ecosystem: 'opencode',
+    skillName: 'safe-git',
+    scope: 'workspace',
+    cwd: 'C:/mock/project'
+  });
+  assert.equal(opencodeRes.ecosystem, 'opencode');
+  assert.match(opencodeRes.targetFile, /\.opencode[\\\/]skills[\\\/]safe-git[\\\/]SKILL\.md$/);
+  assert.equal(opencodeRes.isCursorRule, false);
 });
 
 test('ecosystem_targets - adaptContentForTarget for cursor .mdc', () => {
@@ -77,4 +87,7 @@ Always be safe.`;
 
   const claudeAdapted = adaptContentForTarget(original, 'claude', 'sample-skill');
   assert.equal(claudeAdapted, original);
+
+  const opencodeAdapted = adaptContentForTarget(original, 'opencode', 'sample-skill');
+  assert.equal(opencodeAdapted, original);
 });

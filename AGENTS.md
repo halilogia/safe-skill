@@ -62,3 +62,6 @@ No build step, no install step beyond `npm i` for tooling. Node ≥ 22.6 require
 ## Out of Scope
 
 Executing third-party skill code, hosting skill content, and any change that hides findings from the user.
+
+## Hafıza
+- Oturum başında .agents/memory/MEMORY.md indeksini oku.

@@ -1,17 +1,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { scanSkillDirectory, type ScanResult } from './security_scanner.ts';
-import { checkSecurityAdvisories, type AdvisoryCheckResult } from './security_advisories.ts';
-import {
-  resolveTargetInstallPath,
-  adaptContentForTarget,
-  detectEcosystem,
-  type AgentEcosystem
-} from './ecosystem_targets.ts';
-import { generateSkillPassport, saveSkillPassport } from './skill_passport.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -30,10 +20,11 @@ export interface DiscoveredWorkflow {
   id: string;
   title: string;
   kind: DiscoveryKind;
-  source: 'skills.sh' | 'github-skill' | 'github-repo' | 'hacker-news';
+  source: 'skills.sh' | 'agenticskills.io' | 'github-skill' | 'github-repo' | 'hacker-news';
   url: string;
   description: string;
   popularityLabel: string;
+  installs?: number;
   score: number;
   installCmd: string;
 }
@@ -41,6 +32,33 @@ export interface DiscoveredWorkflow {
 export interface DiscoverOptions {
   domain?: string;
   limit?: number;
+  bypassCache?: boolean;
+  cacheTtlMs?: number;
+}
+
+const DEFAULT_DISCOVERY_CACHE_TTL_MS = 5 * 60 * 1000;
+const discoveryCache = new Map<
+  string,
+  { expiresAt: number; value: { queries: string[]; results: DiscoveredWorkflow[] } }
+>();
+
+/** Clears the in-memory discovery TTL cache. */
+export function clearDiscoveryCache(): void {
+  discoveryCache.clear();
+}
+
+/** Builds HTTP headers for GitHub API/raw requests, attaching Bearer auth if GITHUB_TOKEN or GH_TOKEN is set. */
+export function getGitHubAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'User-Agent': 'safe-skill/1.1' };
+  const token = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '').trim();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+function isGitHubUrl(url: string): boolean {
+  return /^https:\/\/(?:api\.github\.com|raw\.githubusercontent\.com|github\.com)\//i.test(url);
 }
 
 export interface SynthesizedSkill {
@@ -49,20 +67,6 @@ export interface SynthesizedSkill {
   detectedStack: string[];
   content: string;
   synthesized: boolean;
-}
-
-export interface InstallRemoteResult {
-  ok: boolean;
-  blocked: boolean;
-  skillName: string;
-  sourceUrl: string;
-  synthesized: boolean;
-  scanResult: ScanResult;
-  advisoryResult: AdvisoryCheckResult;
-  installedPath?: string;
-  passportSha256?: string;
-  previewContent?: string;
-  error?: string;
 }
 
 const STACK_KEYWORDS: { pattern: RegExp; label: string }[] = [
@@ -116,7 +120,7 @@ function scoreCandidate(text: string, baseScore: number, popularity: number): nu
   return score;
 }
 
-async function querySkillsSh(queries: string[]): Promise<DiscoveredWorkflow[]> {
+export async function querySkillsSh(queries: string[]): Promise<DiscoveredWorkflow[]> {
   const out: DiscoveredWorkflow[] = [];
   await Promise.all(
     queries.slice(0, 2).map(async (q) => {
@@ -140,6 +144,7 @@ async function querySkillsSh(queries: string[]): Promise<DiscoveredWorkflow[]> {
             url: `https://github.com/${s.source}`,
             description: `Agent Skill (${s.source})`,
             popularityLabel: `${installs.toLocaleString()} indirme`,
+            installs,
             score: scoreCandidate(`${s.name} ${s.source}`, 45, installs),
             installCmd: `safe-skill install ${id}`
           });
@@ -178,7 +183,34 @@ async function queryGitHubSkillCode(query: string): Promise<DiscoveredWorkflow[]
     });
   } catch (err) {
     process.stderr.write(`[safe-skill] gh code search uyarısı: ${(err as Error).message}\n`);
-    return [];
+    try {
+      const apiUrl = `https://api.github.com/search/code?q=${encodeURIComponent(`SKILL.md ${query}`)}&per_page=6`;
+      const res = await fetch(apiUrl, {
+        headers: { ...getGitHubAuthHeaders(), Accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as any;
+      const items = Array.isArray(data.items) ? data.items : [];
+      return items.map((item: any) => {
+        const repoName = item.repository?.full_name || 'unknown/repo';
+        const skillFolder = item.path && item.path.includes('/') ? item.path.split('/').slice(-2, -1)[0] : repoName.split('/')[1];
+        const id = `${repoName}@${skillFolder}`;
+        return {
+          id,
+          title: `${skillFolder} (${repoName})`,
+          kind: 'SKILL_MD' as const,
+          source: 'github-skill' as const,
+          url: item.html_url || `https://github.com/${repoName}`,
+          description: `GitHub canlı SKILL.md (${item.path || 'SKILL.md'})`,
+          popularityLabel: 'Canlı GitHub Skill',
+          score: scoreCandidate(`${repoName} ${item.path}`, 42, 10),
+          installCmd: `safe-skill install ${repoName}`
+        };
+      });
+    } catch {
+      return [];
+    }
   }
 }
 
@@ -208,6 +240,82 @@ async function queryGitHubRepos(query: string): Promise<DiscoveredWorkflow[]> {
     });
   } catch (err) {
     process.stderr.write(`[safe-skill] gh repo search uyarısı: ${(err as Error).message}\n`);
+    try {
+      const apiUrl = `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&sort=stars&per_page=8`;
+      const res = await fetch(apiUrl, {
+        headers: { ...getGitHubAuthHeaders(), Accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!res.ok) return [];
+      const data = (await res.json()) as any;
+      const items = Array.isArray(data.items) ? data.items : [];
+      return items.map((r: any) => {
+        const stars = Number(r.stargazers_count || 0);
+        const desc = r.description || 'Açık kaynak iş akışı / araç deposu';
+        const isAgentTool = /\bmcp\b|agent|claude|skill|ai\b/i.test(`${r.full_name} ${desc}`);
+        return {
+          id: r.full_name,
+          title: r.full_name,
+          kind: isAgentTool ? ('AGENT_TOOL' as const) : ('WORKFLOW_REPO' as const),
+          source: 'github-repo' as const,
+          url: r.html_url,
+          description: desc,
+          popularityLabel: `${stars.toLocaleString()} yıldız`,
+          score: scoreCandidate(`${r.full_name} ${desc}`, isAgentTool ? 35 : 22, stars),
+          installCmd: `safe-skill install ${r.full_name}`
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+}
+
+export function extractAgenticSkillsRawUrl(html: string): { rawSkillUrl?: string; repo?: string } {
+  const rawMatch = html.match(/https:\/\/raw\.githubusercontent\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/[^\s"'<>\\]+?SKILL\.md/i);
+  const ghMatch = html.match(/https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git|["'<>\\\s/]|$)/i);
+  return {
+    rawSkillUrl: rawMatch ? rawMatch[0].replace(/\\+$/, '') : undefined,
+    repo: ghMatch ? ghMatch[1] : undefined
+  };
+}
+
+export function extractAgenticSkillsSlugs(html: string): string[] {
+  const matches = html.match(/\/skills\/([a-z0-9][a-z0-9-]{1,60})/gi) || [];
+  const seen = new Set<string>();
+  for (const m of matches) {
+    const slug = m.replace(/^\/skills\//i, '').toLowerCase();
+    if (!seen.has(slug)) seen.add(slug);
+  }
+  return Array.from(seen);
+}
+
+async function queryAgenticSkills(query: string): Promise<DiscoveredWorkflow[]> {
+  try {
+    const url = `https://agenticskills.io/skills?q=${encodeURIComponent(query)}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'safe-skill/1.1' },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const slugs = extractAgenticSkillsSlugs(html).slice(0, 6);
+    return slugs.map((slug) => {
+      const pageUrl = `https://agenticskills.io/skills/${slug}`;
+      return {
+        id: `agenticskills:${slug}`,
+        title: slug,
+        kind: 'SKILL_MD' as const,
+        source: 'agenticskills.io' as const,
+        url: pageUrl,
+        description: `AgenticSkills kataloğu (${slug})`,
+        popularityLabel: 'AgenticSkills',
+        score: scoreCandidate(slug, 38, 20),
+        installCmd: `safe-skill install ${pageUrl}`
+      };
+    });
+  } catch (err) {
+    process.stderr.write(`[safe-skill] agenticskills.io arama uyarısı: ${(err as Error).message}\n`);
     return [];
   }
 }
@@ -262,15 +370,26 @@ export async function discoverWorkflows(
 
   const primaryQuery = queries[0];
   const secondaryQuery = queries[1] || primaryQuery;
+  const limit = options.limit ?? 15;
+  const ttlMs = options.cacheTtlMs ?? DEFAULT_DISCOVERY_CACHE_TTL_MS;
+  const cacheKey = `${domainKey ?? ''}\0${cleanQuery.toLowerCase()}\0${limit}`;
 
-  const [skillsSh, ghCode, ghRepos, hn] = await Promise.all([
+  if (!options.bypassCache && ttlMs > 0) {
+    const cached = discoveryCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+  }
+
+  const [skillsSh, agenticSkills, ghCode, ghRepos, hn] = await Promise.all([
     querySkillsSh(queries),
+    queryAgenticSkills(primaryQuery),
     queryGitHubSkillCode(primaryQuery),
     queryGitHubRepos(secondaryQuery),
     queryHackerNews(primaryQuery)
   ]);
 
-  const combined = [...skillsSh, ...ghCode, ...ghRepos, ...hn];
+  const combined = [...skillsSh, ...agenticSkills, ...ghCode, ...ghRepos, ...hn];
   const deduped = new Map<string, DiscoveredWorkflow>();
   for (const item of combined) {
     const key = item.id.toLowerCase();
@@ -280,12 +399,16 @@ export async function discoverWorkflows(
     }
   }
 
-  const limit = options.limit ?? 15;
   const results = Array.from(deduped.values())
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 
-  return { queries, results };
+  const output = { queries, results };
+  if (!options.bypassCache && ttlMs > 0) {
+    discoveryCache.set(cacheKey, { expiresAt: Date.now() + ttlMs, value: output });
+  }
+
+  return output;
 }
 
 function synthesizeFromText(skillName: string, sourceUrl: string, title: string, rawText: string, author?: string): SynthesizedSkill {
@@ -336,8 +459,9 @@ ${rawText.trim().slice(0, 4500)}
 
 async function fetchTextIfOk(url: string): Promise<string | null> {
   try {
+    const headers = isGitHubUrl(url) ? getGitHubAuthHeaders() : { 'User-Agent': 'safe-skill/1.1' };
     const res = await fetch(url, {
-      headers: { 'User-Agent': 'safe-skill/1.1' },
+      headers,
       signal: AbortSignal.timeout(8000)
     });
     if (!res.ok) return null;
@@ -433,6 +557,26 @@ export async function fetchOrSynthesizeSkill(identifierOrUrl: string, customName
     throw new Error(`GitHub deposundan SKILL.md veya README.md indirilemedi: ${repo}`);
   }
 
+  // 3.5 AgenticSkills.io skill page -> resolve authentic SKILL.md from GitHub
+  if (/^https?:\/\/(?:www\.)?agenticskills\.io\/skills\/[a-z0-9-]+/i.test(input)) {
+    const html = await fetchTextIfOk(input);
+    if (!html) throw new Error(`AgenticSkills sayfası indirilemedi: ${input}`);
+    const { rawSkillUrl, repo: agRepo } = extractAgenticSkillsRawUrl(html);
+    if (rawSkillUrl) {
+      const content = await fetchTextIfOk(rawSkillUrl);
+      if (content && content.trim().length > 20) {
+        return { skillName, sourceUrl: rawSkillUrl, detectedStack: [], content, synthesized: false };
+      }
+    }
+    if (agRepo) {
+      const readme = await fetchTextIfOk(`https://raw.githubusercontent.com/${agRepo}/HEAD/README.md`);
+      if (readme) {
+        const title = readme.match(/^#\s+(.+)$/m)?.[1]?.trim() || agRepo;
+        return synthesizeFromText(skillName, `https://github.com/${agRepo}`, title, readme, agRepo.split('/')[0]);
+      }
+    }
+  }
+
   // 4. Generic Web URL
   if (/^https?:\/\//i.test(input)) {
     const body = await fetchTextIfOk(input);
@@ -448,95 +592,4 @@ export async function fetchOrSynthesizeSkill(identifierOrUrl: string, customName
   }
 
   throw new Error(`Desteklenmeyen kaynak biçimi: ${input}`);
-}
-
-/**
- * Stages remote/synthesized skill, runs S0/S1 security gate & advisories, and installs with SHA-256 passport.
- */
-export async function stageAndInstallSkill(
-  identifierOrUrl: string,
-  options: {
-    name?: string;
-    target?: AgentEcosystem | 'auto';
-    scope?: 'global' | 'workspace';
-    customPath?: string | null;
-    force?: boolean;
-    dryRun?: boolean;
-    cwd?: string;
-  } = {}
-): Promise<InstallRemoteResult> {
-  const fetched = await fetchOrSynthesizeSkill(identifierOrUrl, options.name);
-  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), `safe-skill-stage-${fetched.skillName}-`));
-
-  try {
-    fs.writeFileSync(path.join(stageDir, 'SKILL.md'), fetched.content, 'utf8');
-    const scanResult = scanSkillDirectory(stageDir);
-    const advisoryResult = checkSecurityAdvisories(identifierOrUrl, fetched.content);
-    const blocked = (!scanResult.ok || advisoryResult.blocked) && !options.force;
-
-    if (blocked) {
-      return {
-        ok: false,
-        blocked: true,
-        skillName: fetched.skillName,
-        sourceUrl: fetched.sourceUrl,
-        synthesized: fetched.synthesized,
-        scanResult,
-        advisoryResult
-      };
-    }
-
-    if (options.dryRun) {
-      return {
-        ok: true,
-        blocked: false,
-        skillName: fetched.skillName,
-        sourceUrl: fetched.sourceUrl,
-        synthesized: fetched.synthesized,
-        scanResult,
-        advisoryResult,
-        previewContent: fetched.content
-      };
-    }
-
-    const targetEco = options.target && options.target !== 'auto'
-      ? options.target
-      : detectEcosystem(options.cwd || process.cwd());
-
-    const resolved = resolveTargetInstallPath({
-      ecosystem: targetEco,
-      skillName: fetched.skillName,
-      scope: options.scope ?? 'global',
-      customPath: options.customPath ?? null,
-      cwd: options.cwd
-    });
-
-    const adapted = adaptContentForTarget(fetched.content, resolved.ecosystem, fetched.skillName);
-    fs.mkdirSync(resolved.targetDir, { recursive: true });
-    fs.writeFileSync(resolved.targetFile, adapted, 'utf8');
-
-    const passport = generateSkillPassport(resolved.targetDir, {
-      name: fetched.skillName,
-      sourceUrl: fetched.sourceUrl
-    });
-    saveSkillPassport(resolved.targetDir, passport);
-
-    return {
-      ok: true,
-      blocked: false,
-      skillName: fetched.skillName,
-      sourceUrl: fetched.sourceUrl,
-      synthesized: fetched.synthesized,
-      scanResult,
-      advisoryResult,
-      installedPath: resolved.targetFile,
-      passportSha256: passport.contentSha256
-    };
-  } finally {
-    try {
-      fs.rmSync(stageDir, { recursive: true, force: true });
-    } catch (err) {
-      process.stderr.write(`[safe-skill] Geçici dizin temizlenemedi: ${(err as Error).message}\n`);
-    }
-  }
 }
