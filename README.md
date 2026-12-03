@@ -2,7 +2,7 @@
 
 # 🛡️ Safe-Skill
 
-**Security-First Multi-Agent Skill Manager & Autonomous Workflow Radar**<br>
+**Security-First Multi-Agent Skill Manager & Autonomous Workflow Radar**  
 Discover unknown AI workflows across the open web, scan every byte through an S0/S1 security gate, seal with SHA-256 passports, and route to 7 coding-agent ecosystems — with **zero runtime dependencies**.
 
 [![Tests](https://github.com/halilogia/safe-skill/actions/workflows/test.yml/badge.svg)](https://github.com/halilogia/safe-skill/actions/workflows/test.yml)
@@ -11,7 +11,7 @@ Discover unknown AI workflows across the open web, scan every byte through an S0
 [![MCP Server](https://img.shields.io/badge/MCP-9%20Tools%20(STDIO)-8b5cf6)](src/mcp_server.ts)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[**Overview**](#-why-safe-skill) · [**Workflow Radar**](#-autonomous-workflow-radar-discover) · [**Architecture**](#%EF%B8%8F-architecture--security-gate) · [**Quick Start**](#-quick-start) · [**Ecosystems**](#-7-agent-ecosystem-routing) · [**MCP Server**](#-mcp-server-integration) · [**Türkçe**](README.tr.md)
+[**Overview**](#-why-safe-skill) · [**Workflow Radar**](#-autonomous-workflow-radar-discover) · [**Architecture**](#%EF%B8%8F-architecture--security-gate) · [**Tech Stack**](#-tech-stack) · [**Quick Start**](#-quick-start) · [**Project Structure**](#-project-structure) · [**Türkçe**](README.tr.md)
 
 <br>
 
@@ -68,6 +68,17 @@ flowchart LR
 - **S0 Content Defense:** Detects prompt injections, jailbreaks, hidden HTML comments, zero-width/bidi Unicode (`Trojan Source`), and Latin/Cyrillic homoglyphs.
 - **S1 Action Defense:** Blocks `curl | sh`, PowerShell `IEX`, reverse shells, credential exfiltration (`~/.ssh`, `~/.aws`), Base64 obfuscated payloads, and MCP config poisoning (`mcp_config.json`).
 - **Real Community Install:** `install owner/repo@skill` or `install <github-or-x-url>` fetches the authentic `SKILL.md` (or synthesizes one from `README.md` / X post) and stages it through the gate before touching your workspace.
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Runtime** | Node.js `>= 22.6.0` (`--experimental-strip-types`, ESM `type: "module"`) |
+| **Dependencies** | **Zero** runtime or dev dependencies (pure Node.js standard library) |
+| **Protocol** | Native STDIO JSON-RPC 2.0 MCP Server (`src/mcp_server.ts`) |
+| **Testing** | Node.js built-in test runner (`node --test`) |
 
 ---
 
@@ -129,7 +140,37 @@ Expose Safe-Skill's **9 native tools** (`discover_workflows`, `scan_skill`, `ins
 
 ---
 
-## 🛠️ Development & Docs
+## 📁 Project Structure
+
+```text
+safe-skill/
+├── bin/
+│   └── safe-skill.ts           # CLI binary entrypoint
+├── src/
+│   ├── cli.ts                  # Command router & argument parser
+│   ├── interactive_tui.ts      # Interactive terminal UI
+│   ├── mcp_server.ts           # STDIO JSON-RPC 2.0 MCP server (9 tools)
+│   ├── security_scanner.ts     # S0/S1 content & action security gate
+│   ├── skill_passport.ts       # SHA-256 passport sealing & verification
+│   ├── install_service.ts      # Staged install & rollback pipeline
+│   ├── ecosystem_targets.ts    # 7-agent workspace format adapters
+│   ├── workflow_discovery.ts   # 4-source parallel workflow radar
+│   ├── anthropic_catalog.ts    # Official Anthropic skill catalog
+│   ├── huggingface_search.ts   # Hugging Face workflow lookup
+│   ├── intent_matcher.ts       # Intent-to-skill matching
+│   ├── dependency_doctor.ts    # Runtime dependency diagnostics
+│   ├── project_analyzer.ts     # Workspace stack analyzer
+│   ├── security_advisories.ts  # Advisory checks
+│   ├── update_checker.ts       # Version & skill update checks
+│   └── i18n.ts                 # EN/TR localization
+├── test/                       # Native node --test suite
+├── screenshots/                # Terminal preview assets
+└── package.json
+```
+
+---
+
+## 🛠️ Development, Docs & License
 
 ```bash
 git clone https://github.com/halilogia/safe-skill.git
@@ -137,4 +178,5 @@ cd safe-skill
 npm test
 ```
 
-[Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Knowledge](KNOWLEDGE.md) · [Tasks](TASKS.md) · [Agents](AGENTS.md) · [Design](DESIGN.md) · [MIT License](LICENSE)
+- [ARCHITECTURE.md](ARCHITECTURE.md) · [DESIGN.md](DESIGN.md) · [ROADMAP.md](ROADMAP.md) · [CHANGELOG.md](CHANGELOG.md) · [KNOWLEDGE.md](KNOWLEDGE.md) · [TASKS.md](TASKS.md) · [AGENTS.md](AGENTS.md)
+- Licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
